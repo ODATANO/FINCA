@@ -4,6 +4,7 @@
 
   <Page id="reportsPage" title="Financial Reports">
     <headerContent>
+      <Button icon="sap-icon://refresh" tooltip="Reload data" press=".onRefresh"/>
       <Button text="Add Report" icon="sap-icon://add" press=".onAddReport"/>
       <Button text="Publish Report" icon="sap-icon://upload-to-cloud" press=".onPublishReport" type="Attention"/>
     </headerContent>

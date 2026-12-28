@@ -18,8 +18,33 @@ sap.ui.define([
       this._loadOrgs();
 
       // Listen for wallet model changes to filter by org
-      var oWalletModel = this.getOwnerComponent().getModel("wallet");
+      var oComp = this.getOwnerComponent();
+      var oWalletModel = oComp.getModel("wallet");
       oWalletModel.attachPropertyChange(this._onWalletChanged.bind(this));
+
+      oComp.getRouter().getRoute("transactions").attachPatternMatched(this._refresh, this);
+      oComp.getEventBus().subscribe("finca", "refresh", this._refresh, this);
+    },
+
+    onExit: function () {
+      try {
+        this.getOwnerComponent().getEventBus().unsubscribe("finca", "refresh", this._refresh, this);
+      } catch (e) { /* ignore */ }
+    },
+
+    /** Re-read all three tables plus the org/period dropdowns. */
+    _refresh: function () {
+      ["txTableAll", "txTableDraft", "txTableOnChain"].forEach(function (sId) {
+        var oTable = this.byId(sId);
+        var oBinding = oTable && oTable.getBinding("items");
+        if (oBinding && !oBinding.hasPendingChanges()) oBinding.refresh();
+      }.bind(this));
+      this._loadOrgs();
+    },
+
+    onRefresh: function () {
+      this.getOwnerComponent().refreshAll();
+      MessageToast.show("Refreshed");
     },
 
     _loadOrgs: function () {
@@ -227,15 +252,18 @@ sap.ui.define([
         return;
       }
       var sNow = new Date().toISOString().slice(0, 10);
+      // Prefer the signed-in wallet's org — the table is filtered to it, so
+      // creating under a different org would make the row disappear.
+      var sOrgId = this.getOwnerComponent().getModel("app").getProperty("/orgId") || aOrgs[0].ID;
       this._oCreateCtx = oBinding.create({
-        org_ID: aOrgs[0].ID,
+        org_ID: sOrgId,
         transactionNumber: "",
         batchId: "",
         type: "JOURNAL",
         date: sNow,
         description: "",
         status: "DRAFT"
-      }, true);
+      }, false /* re-read so org/items expands populate */);
       this.getView().getModel("dialog").setData({ mode: "create", canEdit: true });
       this._loadDialog().then(function (oDialog) {
         oDialog.setBindingContext(this._oCreateCtx);

@@ -18,16 +18,22 @@ export interface BuildResult {
 
 /** Result from submitting a signed transaction */
 export interface SubmitResult {
-  txHash: string;
+  /** null while it is open whether the network took the transaction */
+  txHash: string | null;
   status: string;
 }
 
-/** Transaction confirmation status */
+/** What became of a submitted transaction */
 export interface TxStatus {
   confirmed: boolean;
+  /** The transaction can never land any more */
+  failed?: boolean;
   slot?: number;
   blockNumber?: number;
 }
+
+/** ODATANO's error code for a submit that got no verdict. */
+const SUBMIT_OUTCOME_UNKNOWN = 'ODATANO_SUBMIT_OUTCOME_UNKNOWN';
 
 /** On-chain metadata entry */
 export interface OnChainMetadata {
@@ -100,6 +106,9 @@ export async function createSigningRequest(
  * Accepts EITHER a full signed Transaction CBOR or just a TransactionWitnessSet
  * (CIP-30 wallets return the latter). ODATANO auto-detects and merges with the
  * unsigned tx stored on the signing request before submission.
+ *
+ * A submit without a verdict answers status 'pending': the transaction may
+ * still land, so it must not be built again.
  */
 export async function submitSigned(
   signingRequestId: string,
@@ -110,13 +119,20 @@ export async function submitSigned(
 
   LOG.info('Submitting signed TX for signing request:', signingRequestId);
 
-  const result = await signSrv.send('SubmitVerifiedTransaction', {
-    signingRequestId,
-    signedTxCbor,
-    signerType: 'browser-wallet',
-    signerInfo: 'CIP-30',
-    address: walletAddress
-  });
+  let result;
+  try {
+    result = await signSrv.send('SubmitVerifiedTransaction', {
+      signingRequestId,
+      signedTxCbor,
+      signerType: 'browser-wallet',
+      signerInfo: 'CIP-30',
+      address: walletAddress
+    });
+  } catch (err: any) {
+    if (err.code !== SUBMIT_OUTCOME_UNKNOWN) throw err;
+    LOG.warn('Submit without a verdict for signing request:', signingRequestId);
+    return { txHash: null, status: 'pending' };
+  }
 
   LOG.info('Submitted. TX Hash:', result.txHash, 'Status:', result.status);
 
@@ -127,9 +143,10 @@ export async function submitSigned(
 }
 
 /**
- * Check if a transaction has been confirmed on-chain.
+ * Check if a transaction has been confirmed on-chain. While it is not, the
+ * signing request tells whether it can still land.
  */
-export async function getTxStatus(txHash: string): Promise<TxStatus> {
+export async function getTxStatus(txHash: string, signingRequestId?: string | null): Promise<TxStatus> {
   const oDataSrv = await cds.connect.to('CardanoODataService');
 
   try {
@@ -139,16 +156,18 @@ export async function getTxStatus(txHash: string): Promise<TxStatus> {
 
     return {
       confirmed: true,
-      slot: result.slot,
+      slot: Number(result.slot),
       blockNumber: result.blockHeight
     };
   } catch (err: any) {
     // 404 means TX not yet confirmed
-    if (err.code === 404 || err.status === 404) {
-      return { confirmed: false };
-    }
-    throw err;
+    if (err.code !== 404 && err.status !== 404) throw err;
   }
+
+  if (!signingRequestId) return { confirmed: false };
+  const signSrv = await cds.connect.to('CardanoSignService');
+  const request = await signSrv.send('GetSigningRequest', { signingRequestId });
+  return request?.status === 'failed' ? { confirmed: false, failed: true } : { confirmed: false };
 }
 
 /**
@@ -157,8 +176,6 @@ export async function getTxStatus(txHash: string): Promise<TxStatus> {
 export async function getOnChainMetadata(txHash: string): Promise<OnChainMetadata[]> {
   const oDataSrv = await cds.connect.to('CardanoODataService');
 
-  // @odatano/core >= 1.9.4 renamed the action parameter to camelCase (no
-  // tx_hash alias kept); see ODATANO docs/KNOWN_ISSUES.md issue 8.
   const result = await oDataSrv.send('GetMetadataByTxHash', {
     txHash
   });

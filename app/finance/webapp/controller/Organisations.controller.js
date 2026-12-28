@@ -12,6 +12,26 @@ sap.ui.define([
 
     onInit: function () {
       this.getView().setModel(new JSONModel({ mode: "create" }), "dialog");
+
+      var oComp = this.getOwnerComponent();
+      oComp.getRouter().getRoute("organisations").attachPatternMatched(this._refresh, this);
+      oComp.getEventBus().subscribe("finca", "refresh", this._refresh, this);
+    },
+
+    onExit: function () {
+      try {
+        this.getOwnerComponent().getEventBus().unsubscribe("finca", "refresh", this._refresh, this);
+      } catch (e) { /* ignore */ }
+    },
+
+    _refresh: function () {
+      var oBinding = this.byId("orgTable").getBinding("items");
+      if (oBinding && !oBinding.hasPendingChanges()) oBinding.refresh();
+    },
+
+    onRefresh: function () {
+      this.getOwnerComponent().refreshAll();
+      MessageToast.show("Refreshed");
     },
 
     _loadDialog: function () {
@@ -37,7 +57,7 @@ sap.ui.define([
         countryCode: "DE",
         taxIdNumber: "",
         walletAddress: CardanoWallet.isConnected() ? CardanoWallet.getAddress() : ""
-      }, true /* skipRefresh */);
+      }, false /* re-read from server so managed fields fill in */);
 
       this.getView().getModel("dialog").setProperty("/mode", "create");
       this._loadDialog().then(function (oDialog) {

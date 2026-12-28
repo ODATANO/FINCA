@@ -46,6 +46,22 @@ sap.ui.define([
       this.getEventBus().publish("finca", "authChanged");
     },
 
+    /** Re-reads all OData data and tells every view to reload its dropdowns and tiles. */
+    refreshAll: function () {
+      var oModel = this.getModel();
+      if (oModel) {
+        try {
+          // refresh() throws while changes are pending
+          if (oModel.hasPendingChanges()) oModel.resetChanges();
+          oModel.refresh();
+        } catch (e) {
+          // eslint-disable-next-line no-console
+          console.warn("[FINCA] refresh failed", e);
+        }
+      }
+      this.getEventBus().publish("finca", "refresh");
+    },
+
     /**
      * Idempotent onboarding: creates an org for the signed-in wallet if
      * none exists. Server-side handler returns the existing one otherwise.

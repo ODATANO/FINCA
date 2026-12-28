@@ -151,4 +151,39 @@ describe('AuthService', () => {
     await expect(POST('/auth/Verify', { address, nonce, signature: sig.signature, key: sig.key }))
       .rejects.toMatchObject({ response: { status: 401 } });
   });
+
+  // The tests above run signed in (test/auth-stub.js), a browser before login does not.
+  describe('as an anonymous caller', () => {
+    const anon = { headers: { 'x-test-anonymous': '1' } };
+
+    test('completes the full login handshake without a token', async () => {
+      const wallet = makeWallet();
+      const nonceRes = await POST('/auth/Nonce', { address: wallet.bech32 }, anon);
+      expect(nonceRes.data.nonce).toMatch(/^[0-9a-f]{64}$/);
+
+      const sig = buildCip30Signature(
+        wallet.privateKey, wallet.rawPub, wallet.addressBytes, nonceRes.data.payload
+      );
+
+      const verifyRes = await POST('/auth/Verify', {
+        address: wallet.bech32,
+        nonce: nonceRes.data.nonce,
+        signature: sig.signature,
+        key: sig.key
+      }, anon);
+      expect(verifyRes.data.jwt).toMatch(/^eyJ/);
+    });
+
+    test('cannot reach ODATANO services directly', async () => {
+      await expect(
+        POST('/odata/v4/cardano/GetTransactionByHash', { hash: 'a'.repeat(64) }, anon)
+      ).rejects.toMatchObject({ response: { status: 401 } });
+    });
+
+    test('cannot reach FINCA publishing actions', async () => {
+      await expect(
+        POST('/odata/v4/finance/PublishTransactions', { batchId: 'BATCH-001' }, anon)
+      ).rejects.toMatchObject({ response: { status: 401 } });
+    });
+  });
 });

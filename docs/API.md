@@ -11,14 +11,13 @@ POST ValidateBatch
 
 # Build an unsigned metadata TX (label 1447) for a transaction batch
 POST PublishTransactions
-{ "batchId":       "BATCH-2025-Q1",
-  "walletAddress": "addr_test1q..." }
+{ "batchId": "BATCH-2025-Q1" }
 → { "buildId", "unsignedCbor", "txBodyHash", "anchorId" }
+# Only the caller's transactions count; 400 if the batch spans two of their organisations
 
 # Build an unsigned metadata TX for a financial report
 POST PublishReport
-{ "reportId":      "<uuid>",
-  "walletAddress": "addr_test1q..." }
+{ "reportId": "<uuid>" }
 → { "buildId", "unsignedCbor", "txBodyHash", "anchorId" }
 ```
 
@@ -33,10 +32,12 @@ POST SubmitSigned
 → { "txHash", "status" }
 ```
 
+The transaction expires one hour after the build. Status `pending` means the network gave no verdict: do not publish again, polling settles the anchor.
+
 ## Monitoring & Verification
 
 ```bash
-POST CheckPendingAnchors    # also runs automatically every 30 s
+POST CheckPendingAnchors    # also runs automatically every 30 s; counts confirmed and failed anchors
 → { "updated": 3 }
 
 POST RetryFailed

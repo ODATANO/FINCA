@@ -13,6 +13,28 @@ sap.ui.define([
       this.getView().setModel(new JSONModel({ mode: "create" }), "dialog");
       this.getView().setModel(new JSONModel({ orgs: [] }), "org");
       this._loadOrgs();
+
+      var oComp = this.getOwnerComponent();
+      oComp.getRouter().getRoute("periods").attachPatternMatched(this._refresh, this);
+      oComp.getEventBus().subscribe("finca", "refresh", this._refresh, this);
+    },
+
+    onExit: function () {
+      try {
+        this.getOwnerComponent().getEventBus().unsubscribe("finca", "refresh", this._refresh, this);
+      } catch (e) { /* ignore */ }
+    },
+
+    /** Re-read the table and the org dropdown — on page entry and on demand. */
+    _refresh: function () {
+      var oBinding = this.byId("periodTable").getBinding("items");
+      if (oBinding && !oBinding.hasPendingChanges()) oBinding.refresh();
+      this._loadOrgs();
+    },
+
+    onRefresh: function () {
+      this.getOwnerComponent().refreshAll();
+      MessageToast.show("Refreshed");
     },
 
     _loadOrgs: function () {
@@ -47,14 +69,18 @@ sap.ui.define([
       }
       var sNow = new Date().toISOString().slice(0, 10);
       var iYear = new Date().getFullYear();
+      // Default to the signed-in wallet's org, not whatever the unordered
+      // /Organisations list happened to return first — otherwise records
+      // land on the demo org and vanish behind the wallet filter.
+      var sOrgId = this.getOwnerComponent().getModel("app").getProperty("/orgId") || aOrgs[0].ID;
       this._oCreateCtx = oBinding.create({
-        org_ID: aOrgs[0].ID,
+        org_ID: sOrgId,
         period: iYear + "-01",
         year: iYear,
         startDate: sNow,
         endDate: sNow,
         status: "OPEN"
-      }, true);
+      }, false /* re-read from server so org/managed fields fill in */);
       this.getView().getModel("dialog").setProperty("/mode", "create");
       this._loadDialog().then(function (oDialog) {
         oDialog.setBindingContext(this._oCreateCtx);

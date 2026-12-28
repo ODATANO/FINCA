@@ -92,6 +92,20 @@ describe('chain-adapter', () => {
       expect(result).toEqual({ txHash: 'tx-deadbeef', status: 'SUBMITTED' });
     });
 
+    test('answers pending without a hash when the submit got no verdict', async () => {
+      signSrv.send.mockRejectedValue(
+        Object.assign(new Error('no verdict'), { status: 503, code: 'ODATANO_SUBMIT_OUTCOME_UNKNOWN' })
+      );
+      await expect(chain.submitSigned('sign-req-1', 'ee00ff')).resolves.toEqual({ txHash: null, status: 'pending' });
+    });
+
+    test('rethrows a refused submit', async () => {
+      signSrv.send.mockRejectedValue(
+        Object.assign(new Error('bad signature'), { status: 400, code: 'ODATANO_TX_VALIDATION_FAILED' })
+      );
+      await expect(chain.submitSigned('sign-req-1', 'ee00ff')).rejects.toThrow('bad signature');
+    });
+
     test('walletAddress is optional', async () => {
       signSrv.send.mockResolvedValue({ txHash: 't', status: 'SUBMITTED' });
       await chain.submitSigned('sign-req-1', 'ee00ff');
@@ -119,6 +133,21 @@ describe('chain-adapter', () => {
       oDataSrv.send.mockRejectedValue(Object.assign(new Error('not found'), { status: 404 }));
       const status = await chain.getTxStatus('tx-1');
       expect(status).toEqual({ confirmed: false });
+    });
+
+    test.each([
+      ['failed', { confirmed: false, failed: true }],
+      ['submitted', { confirmed: false }],
+      ['submitting', { confirmed: false }],
+      ['unresolved', { confirmed: false }]
+    ])('a tx that is not on chain, with a signing request %s', async (status, expected) => {
+      oDataSrv.send.mockRejectedValue(
+        Object.assign(new Error('not found'), { status: 404, code: 'ODATANO_NOT_FOUND' })
+      );
+      signSrv.send.mockResolvedValue({ id: 'sign-req-1', status });
+
+      await expect(chain.getTxStatus('tx-1', 'sign-req-1')).resolves.toEqual(expected);
+      expect(signSrv.send).toHaveBeenCalledWith('GetSigningRequest', { signingRequestId: 'sign-req-1' });
     });
 
     test('rethrows non-404 errors', async () => {

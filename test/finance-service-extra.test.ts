@@ -149,6 +149,79 @@ describe('FinanceService — extra coverage', () => {
     });
   });
 
+  // ─── Batches ──────────────────────────────────────────────────────────────
+
+  describe('a batch with several transactions', () => {
+    const ORG_SECOND = '00000000-0000-4000-8000-extra0000003';
+    const tx = (n: number, org: string, batchId: string) => ({
+      ID: `00000000-0000-4000-8000-batchtx0000${n}`, org_ID: org, batchId, transactionNumber: `BT-${n}`,
+      type: 'JOURNAL', date: '2025-03-01', status: 'DRAFT',
+      items: [
+        { ID: `00000000-0000-4000-8000-batchit000${n}1`, lineNumber: 1, accountCode: '6300', amount: '10.00' },
+        { ID: `00000000-0000-4000-8000-batchit000${n}2`, lineNumber: 2, accountCode: '1200', amount: '-10.00' }
+      ]
+    });
+    const builtNumbers = () => {
+      const metadata = chainMock.buildMetadataTx.mock.calls.at(-1)![0] as any;
+      return metadata['1447'].data.map((d: any) => d.number).sort();
+    };
+    const statuses = async () => {
+      const { Transactions } = cds.entities('finca');
+      const rows = await SELECT.from(Transactions).where({ transactionNumber: { like: 'BT-%' } }).orderBy('transactionNumber');
+      return rows.map((r: any) => r.status);
+    };
+    const build = (buildId: string) => chainMock.buildMetadataTx.mockImplementationOnce(async () => ({
+      buildId, unsignedCbor: 'aabb', txBodyHash: `hash-${buildId}`, fee: '180000'
+    }));
+
+    beforeAll(async () => {
+      const { Organisations, Transactions } = cds.entities('finca');
+      await INSERT.into(Organisations).entries({
+        ID: ORG_SECOND, name: 'Second Org', currencyCode: 'EUR', countryCode: 'DE', walletAddress: TEST_WALLET
+      });
+      await INSERT.into(Transactions).entries([
+        tx(1, ORG_OWN, 'B-SHARED'), tx(2, ORG_OWN, 'B-SHARED'), tx(3, ORG_OTHER, 'B-SHARED'),
+        tx(4, ORG_OWN, 'B-TWO-ORGS'), tx(5, ORG_SECOND, 'B-TWO-ORGS')
+      ]);
+    });
+
+    test('leaves out the transactions of another wallet with the same batch number', async () => {
+      const res = await POST('/odata/v4/finance/ValidateBatch', { batchId: 'B-SHARED' });
+      expect(res.data.valid).toBe(true);
+      expect(await statuses()).toEqual(['VALIDATED', 'VALIDATED', 'DRAFT', 'DRAFT', 'DRAFT']);
+
+      build('build-batch-1');
+      await POST('/odata/v4/finance/PublishTransactions', { batchId: 'B-SHARED' });
+      expect(builtNumbers()).toEqual(['BT-1', 'BT-2']);
+    });
+
+    test('sets the status of every transaction and retries with all of them', async () => {
+      await POST('/odata/v4/finance/SubmitSigned', { buildId: 'build-batch-1', signedTxCbor: 'ff02' });
+      expect(await statuses()).toEqual(['PUBLISHED', 'PUBLISHED', 'DRAFT', 'DRAFT', 'DRAFT']);
+
+      const { OnChainAnchors } = cds.entities('finca');
+      const { ID } = await SELECT.one.from(OnChainAnchors).where({ buildId: 'build-batch-1' });
+      await UPDATE(OnChainAnchors).where({ ID }).set({ status: 'FAILED' });
+      build('build-batch-2');
+      await POST('/odata/v4/finance/RetryFailed', { anchorId: ID });
+      expect(builtNumbers()).toEqual(['BT-1', 'BT-2']);
+
+      await POST('/odata/v4/finance/SubmitSigned', { buildId: 'build-batch-2', signedTxCbor: 'ff03' });
+      await POST('/odata/v4/finance/CheckPendingAnchors', {});
+      expect(await statuses()).toEqual(['CONFIRMED', 'CONFIRMED', 'DRAFT', 'DRAFT', 'DRAFT']);
+    });
+
+    test('400 when the batch spans two organisations of the caller', async () => {
+      await expect(POST('/odata/v4/finance/PublishTransactions', { batchId: 'B-TWO-ORGS' }))
+        .rejects.toMatchObject({ response: { status: 400 } });
+    });
+
+    test('404 for a batch of another wallet', async () => {
+      await expect(POST('/odata/v4/finance/PublishTransactions', { batchId: 'B-OTHER' }))
+        .rejects.toMatchObject({ response: { status: 404 } });
+    });
+  });
+
   // ─── PublishReport ────────────────────────────────────────────────────────
 
   describe('PublishReport', () => {
@@ -206,6 +279,33 @@ describe('FinanceService — extra coverage', () => {
 
       const tx = await SELECT.one.from(Transactions).where({ ID: TX_DRAFT });
       expect(tx.status).toBe('PUBLISHED');
+    });
+
+    test('a submit without a verdict is followed by its body hash, and FAILED once it can no longer land', async () => {
+      const { OnChainAnchors } = cds.entities('finca');
+      const ANCHOR_OPEN = '00000000-0000-4000-8000-anchoropen01';
+      await INSERT.into(OnChainAnchors).entries({
+        ID: ANCHOR_OPEN, transaction_ID: TX_DRAFT, buildId: 'build-open-1', txBodyHash: 'body-hash-open',
+        signingRequestId: 'sr-open', unsignedCbor: 'aa', status: 'PENDING', metadataLabel: 1447
+      });
+      chainMock.submitSigned.mockImplementationOnce(async () => ({ txHash: null, status: 'pending' }));
+
+      const res = await POST('/odata/v4/finance/SubmitSigned', { buildId: 'build-open-1', signedTxCbor: 'ff01' });
+      expect(res.data).toMatchObject({ txHash: 'body-hash-open', status: 'pending' });
+      let anchor = await SELECT.one.from(OnChainAnchors).where({ ID: ANCHOR_OPEN });
+      expect(anchor).toMatchObject({ status: 'SUBMITTED', txHash: 'body-hash-open' });
+
+      chainMock.getTxStatus.mockImplementation(async (hash: string) => ({ confirmed: false, failed: hash === 'body-hash-open' }));
+      try {
+        const polled = await POST('/odata/v4/finance/CheckPendingAnchors', {});
+        expect(polled.data.updated).toBe(1);
+      } finally {
+        chainMock.getTxStatus.mockImplementation(async () => ({ confirmed: true, slot: 7777, blockNumber: 8888 }));
+      }
+      expect(chainMock.getTxStatus).toHaveBeenCalledWith('body-hash-open', 'sr-open');
+      anchor = await SELECT.one.from(OnChainAnchors).where({ ID: ANCHOR_OPEN });
+      expect(anchor.status).toBe('FAILED');
+      expect(anchor.errorMessage).toBeTruthy();
     });
 
     test('does not deadlock when the submit opens its own root tx (ODATANO KNOWN_ISSUES #11)', async () => {

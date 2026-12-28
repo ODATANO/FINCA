@@ -4,6 +4,10 @@
   controllerName="finca.controller.Dashboard">
 
   <Page id="dashboardPage" title="Dashboard" showNavButton="false">
+    <headerContent>
+      <Button icon="sap-icon://refresh" tooltip="Reload data" press=".onRefresh"/>
+    </headerContent>
+
     <content>
 
       <!-- KPI Tiles (pure sap.m) -->

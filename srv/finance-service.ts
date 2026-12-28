@@ -18,7 +18,9 @@ import {
   Organisations,
   Transactions,
   FinancialReports,
-  OnChainAnchors
+  OnChainAnchors,
+  OnChainAnchor,
+  AnchoredTransactions
 } from '#cds-models/finca';
 
 const LOG = cds.log('finance-service');
@@ -55,6 +57,43 @@ async function _requireAnchorOwnership(req: Request, anchor: any) {
     orgId = report?.org_ID;
   }
   return _requireOrg(req, orgId);
+}
+
+/**
+ * Loads the caller's transactions of a batch and their organisation. Another
+ * wallet may use the same batch number.
+ */
+async function _loadOwnBatch(req: Request, batchId: string) {
+  const userId = req.user?.id;
+  if (!userId || userId === 'anonymous') {
+    return req.reject(401, 'Sign in required');
+  }
+  const orgs = await SELECT.from(Organisations).where({ walletAddress: userId });
+  const txs = await SELECT.from(Transactions)
+    .where({ batchId, org_ID: { in: orgs.map(org => org.ID) } })
+    .columns(col => { col('*'); col.items(item => item('*')); });
+  const org = orgs.find(org => org.ID === txs[0]?.org_ID);
+  if (!org) return req.reject(404, `No transactions found for batch '${batchId}'`);
+  if (txs.some(tx => tx.org_ID !== org.ID)) {
+    return req.reject(400, `Batch '${batchId}' is used by more than one of your organisations`);
+  }
+  return { txs, org };
+}
+
+type AnchorLink = Pick<OnChainAnchor, 'ID' | 'transaction_ID' | 'report_ID'>;
+
+/** IDs of all transactions an anchor contains. */
+async function _anchoredTransactionIds(anchor: AnchorLink): Promise<string[]> {
+  const links = await SELECT.from(AnchoredTransactions).where({ anchor_ID: anchor.ID });
+  if (links.length > 0) return links.map(link => link.transaction_ID!);
+  return anchor.transaction_ID ? [anchor.transaction_ID] : [];
+}
+
+/** Sets the status of the transactions or the report an anchor contains. */
+async function _setAnchoredStatus(anchor: AnchorLink, status: string) {
+  const ids = await _anchoredTransactionIds(anchor);
+  if (ids.length > 0) await UPDATE(Transactions).where({ ID: { in: ids } }).set({ status });
+  if (anchor.report_ID) await UPDATE(FinancialReports).where({ ID: anchor.report_ID }).set({ status });
 }
 
 class FinanceService extends ApplicationService {
@@ -126,27 +165,15 @@ class FinanceService extends ApplicationService {
   private async _handlePublishTransactions(req: Request) {
     const { batchId } = req.data;
 
-    // 1. Load transactions with items
-    const txs = await SELECT.from(Transactions)
-      .where({ batchId })
-      .columns(col => {
-        col('*');
-        col.items(item => item('*'));
-      });
+    // 1. Load the caller's transactions with items
+    const { txs, org } = await _loadOwnBatch(req, batchId);
+    const senderAddress = org.walletAddress as string;
 
-    if (!txs || txs.length === 0) {
-      return req.reject(404, `No transactions found for batch '${batchId}'`);
-    }
-
-    // Check all are in DRAFT or VALIDATED status
+    // 2. Check all are in DRAFT or VALIDATED status
     const invalidTxs = txs.filter((tx: any) => !['DRAFT', 'VALIDATED'].includes(tx.status));
     if (invalidTxs.length > 0) {
       return req.reject(400, `${invalidTxs.length} transaction(s) not in publishable status`);
     }
-
-    // 2. Ownership check + load org
-    const org = await _requireOrg(req, txs[0].org_ID);
-    const senderAddress = org.walletAddress as string;
 
     // 3. Build 1447 metadata
     const metadata = buildTransactionMetadata(txs, org);
@@ -170,7 +197,8 @@ class FinanceService extends ApplicationService {
     const anchorId = randomUUID();
     const anchor = {
       ID: anchorId,
-      transaction_ID: txs[0].ID,  // Link to first TX in batch
+      transaction_ID: txs[0].ID,
+      transactions: txs.map(tx => ({ transaction_ID: tx.ID })),
       buildId: buildResult.buildId,
       signingRequestId,
       unsignedCbor: buildResult.unsignedCbor,
@@ -287,26 +315,23 @@ class FinanceService extends ApplicationService {
     // and ODATANO's verifyOrThrow on the signature is the real security gate.
     const result = await chain.submitSigned(anchor.signingRequestId!, signedTxCbor);
 
+    // The body hash is the tx hash, so polling can follow a submit without a verdict.
+    const txHash = result.txHash ?? anchor.txBodyHash;
+
     // Phase 3 (request tx starts here): update anchor
     await UPDATE(OnChainAnchors).where({ ID: anchor.ID }).set({
-      txHash: result.txHash,
+      txHash,
       status: 'SUBMITTED',
       signedCbor: signedTxCbor,
       submittedAt: new Date().toISOString()
     });
 
-    // Update linked entity status
-    if (anchor.transaction_ID) {
-      await UPDATE(Transactions).where({ ID: anchor.transaction_ID }).set({ status: 'PUBLISHED' });
-    }
-    if (anchor.report_ID) {
-      await UPDATE(FinancialReports).where({ ID: anchor.report_ID }).set({ status: 'PUBLISHED' });
-    }
+    await _setAnchoredStatus(anchor, 'PUBLISHED');
 
-    LOG.info(`Submitted build '${buildId}' → TX ${result.txHash}`);
+    LOG.info(`Submitted build '${buildId}' → TX ${txHash}`);
 
     return {
-      txHash: result.txHash,
+      txHash,
       status: result.status
     };
   }
@@ -327,9 +352,16 @@ class FinanceService extends ApplicationService {
     for (const anchor of pending) {
       if (!anchor.txHash) continue;  // SQL filter guarantees this, narrow for TS
       try {
-        const status = await chain.getTxStatus(anchor.txHash);
+        const status = await chain.getTxStatus(anchor.txHash, anchor.signingRequestId);
 
-        if (status.confirmed) {
+        if (status.failed) {
+          await UPDATE(OnChainAnchors).where({ ID: anchor.ID }).set({
+            status: 'FAILED',
+            errorMessage: 'The transaction was not taken by the network and can no longer land'
+          });
+          LOG.warn(`Failed: TX ${anchor.txHash}`);
+          updated++;
+        } else if (status.confirmed) {
           await UPDATE(OnChainAnchors).where({ ID: anchor.ID }).set({
             status: 'CONFIRMED',
             slot: status.slot,
@@ -337,19 +369,13 @@ class FinanceService extends ApplicationService {
             confirmedAt: new Date().toISOString()
           });
 
-          // Update linked entity
-          if (anchor.transaction_ID) {
-            await UPDATE(Transactions).where({ ID: anchor.transaction_ID }).set({ status: 'CONFIRMED' });
-          }
-          if (anchor.report_ID) {
-            await UPDATE(FinancialReports).where({ ID: anchor.report_ID }).set({ status: 'CONFIRMED' });
-          }
+          await _setAnchoredStatus(anchor, 'CONFIRMED');
 
           LOG.info(`Confirmed: TX ${anchor.txHash} (slot ${status.slot})`);
           updated++;
         }
       } catch (err: any) {
-        LOG.warn(`Polling error for TX ${anchor.txHash}:`, err.message);
+        LOG.warn(`Polling error for TX ${anchor.txHash}:`, err.message || err.reason || err, err.code ? `(code ${err.code})` : '');
       }
     }
 
@@ -377,12 +403,13 @@ class FinanceService extends ApplicationService {
     let walletAddress: string;
 
     if (anchor.transaction_ID) {
-      const tx = await SELECT.one.from(Transactions)
-        .where({ ID: anchor.transaction_ID })
+      const ids = await _anchoredTransactionIds(anchor);
+      const txs = await SELECT.from(Transactions)
+        .where({ ID: { in: ids } })
         .columns(col => { col('*'); col.items(item => item('*')); });
-      const org = await SELECT.one.from(Organisations).where({ ID: tx?.org_ID });
-      if (!tx || !org?.walletAddress) return req.reject(400, 'Cannot rebuild — data missing');
-      metadata = buildTransactionMetadata([tx], org);
+      const org = await SELECT.one.from(Organisations).where({ ID: txs[0]?.org_ID });
+      if (txs.length !== ids.length || !org?.walletAddress) return req.reject(400, 'Cannot rebuild — data missing');
+      metadata = buildTransactionMetadata(txs, org);
       walletAddress = org.walletAddress;
     } else if (anchor.report_ID) {
       const report = await SELECT.one.from(FinancialReports)
@@ -423,16 +450,7 @@ class FinanceService extends ApplicationService {
   private async _handleValidateBatch(req: Request) {
     const { batchId } = req.data;
 
-    const txs = await SELECT.from(Transactions)
-      .where({ batchId })
-      .columns(col => { col('*'); col.items(item => item('*')); });
-
-    if (!txs || txs.length === 0) {
-      return req.reject(404, `No transactions found for batch '${batchId}'`);
-    }
-
-    // Ownership check
-    await _requireOrg(req, txs[0].org_ID);
+    const { txs } = await _loadOwnBatch(req, batchId);
 
     const errors: string[] = [];
 
@@ -541,12 +559,16 @@ class FinanceService extends ApplicationService {
 
     this.pollingInterval = setInterval(async () => {
       try {
-        const result = await this._pollPendingAnchors();
+        // A timer tick has no user, and ODATANO's services refuse the anonymous one.
+        const result = await cds.tx(
+          { user: cds.User.privileged },
+          () => this._pollPendingAnchors()
+        );
         if (result.updated > 0) {
-          LOG.info(`Polling: ${result.updated} anchor(s) confirmed`);
+          LOG.info(`Polling: ${result.updated} anchor(s) updated`);
         }
       } catch (err: any) {
-        LOG.warn('Polling error:', err.message);
+        LOG.warn('Polling error:', err.message || err.reason || err);
       }
     }, POLL_INTERVAL_MS);
 

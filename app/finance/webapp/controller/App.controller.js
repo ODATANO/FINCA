@@ -66,6 +66,13 @@ sap.ui.define([
       oToolPage.setSideExpanded(!oToolPage.getSideExpanded());
     },
 
+    // ── Refresh Button (header) ────────────────────────────────
+
+    onRefresh: function () {
+      this.getOwnerComponent().refreshAll();
+      MessageToast.show("Data refreshed");
+    },
+
     // ── Wallet Button (header) ─────────────────────────────────
 
     onWalletPress: function () {

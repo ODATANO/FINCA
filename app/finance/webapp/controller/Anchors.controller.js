@@ -8,7 +8,27 @@ sap.ui.define([
 
   return Controller.extend("finca.controller.Anchors", {
 
-    onInit: function () {},
+    onInit: function () {
+      var oComp = this.getOwnerComponent();
+      oComp.getRouter().getRoute("anchors").attachPatternMatched(this._refresh, this);
+      oComp.getEventBus().subscribe("finca", "refresh", this._refresh, this);
+    },
+
+    onExit: function () {
+      try {
+        this.getOwnerComponent().getEventBus().unsubscribe("finca", "refresh", this._refresh, this);
+      } catch (e) { /* ignore */ }
+    },
+
+    _refresh: function () {
+      var oBinding = this.byId("anchorTable").getBinding("items");
+      if (oBinding && !oBinding.hasPendingChanges()) oBinding.refresh();
+    },
+
+    onRefresh: function () {
+      this.getOwnerComponent().refreshAll();
+      MessageToast.show("Refreshed");
+    },
 
     onCheckPending: function () {
       var oModel = this.getView().getModel();

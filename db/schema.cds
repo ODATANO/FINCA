@@ -104,7 +104,8 @@ entity AuthNonces {
 // ─── On-Chain Anchoring Records ──────────────────────────────────────────────
 
 entity OnChainAnchors : cuid, managed {
-  transaction   : Association to Transactions;
+  transaction   : Association to Transactions;    // Erste Buchung des Batches
+  transactions  : Composition of many AnchoredTransactions on transactions.anchor = $self;
   report        : Association to FinancialReports;
   txHash        : String(64);               // Cardano TX Hash (Blake2b-256)
   slot          : Int64;
@@ -120,4 +121,10 @@ entity OnChainAnchors : cuid, managed {
   unsignedCbor      : LargeString;
   signedCbor        : LargeString;
   txBodyHash        : String(64);
+}
+
+// Alle Buchungen, die eine Verankerung enthält
+entity AnchoredTransactions {
+  key anchor      : Association to OnChainAnchors;
+  key transaction : Association to Transactions;
 }

@@ -26,7 +26,7 @@ service FinanceService @(path: '/odata/v4/finance') {
   entity ReportEntries    as projection on finca.ReportEntries;
 
   @(restrict: [{ grant: '*', where: '(transaction.org.walletAddress = $user.id) or (report.org.walletAddress = $user.id)' }])
-  entity OnChainAnchors   as projection on finca.OnChainAnchors;
+  entity OnChainAnchors   as projection on finca.OnChainAnchors excluding { transactions };
 
   // ─── Onboarding ─────────────────────────────────────────────────────────────
 

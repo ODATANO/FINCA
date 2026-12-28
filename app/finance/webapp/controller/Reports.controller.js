@@ -17,8 +17,29 @@ sap.ui.define([
       this.getView().setModel(new JSONModel({ orgs: [], periods: [] }), "org");
       this._loadOrgs();
 
-      var oWalletModel = this.getOwnerComponent().getModel("wallet");
+      var oComp = this.getOwnerComponent();
+      var oWalletModel = oComp.getModel("wallet");
       oWalletModel.attachPropertyChange(this._onWalletChanged.bind(this));
+
+      oComp.getRouter().getRoute("reports").attachPatternMatched(this._refresh, this);
+      oComp.getEventBus().subscribe("finca", "refresh", this._refresh, this);
+    },
+
+    onExit: function () {
+      try {
+        this.getOwnerComponent().getEventBus().unsubscribe("finca", "refresh", this._refresh, this);
+      } catch (e) { /* ignore */ }
+    },
+
+    _refresh: function () {
+      var oBinding = this.byId("reportTable").getBinding("items");
+      if (oBinding && !oBinding.hasPendingChanges()) oBinding.refresh();
+      this._loadOrgs();
+    },
+
+    onRefresh: function () {
+      this.getOwnerComponent().refreshAll();
+      MessageToast.show("Refreshed");
     },
 
     _loadOrgs: function () {
@@ -139,15 +160,17 @@ sap.ui.define([
         return;
       }
       var iYear = new Date().getFullYear();
+      // Prefer the signed-in wallet's org — the table is filtered to it.
+      var sOrgId = this.getOwnerComponent().getModel("app").getProperty("/orgId") || aOrgs[0].ID;
       this._oCreateCtx = oBinding.create({
-        org_ID: aOrgs[0].ID,
+        org_ID: sOrgId,
         subType: "BALANCE_SHEET",
         year: iYear,
         interval: "ANNUAL",
         mode: "ACTUAL",
         version: "1.0",
         status: "DRAFT"
-      }, true);
+      }, false /* re-read so org/period expands populate */);
       this.getView().getModel("dialog").setData({ mode: "create", canEdit: true });
       this._loadDialog().then(function (oDialog) {
         oDialog.setBindingContext(this._oCreateCtx);

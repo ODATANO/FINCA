@@ -1,8 +1,9 @@
 sap.ui.define([
   "sap/ui/core/mvc/Controller",
+  "sap/m/MessageToast",
   "sap/ui/model/Filter",
   "sap/ui/model/FilterOperator"
-], function (Controller, Filter, FilterOperator) {
+], function (Controller, MessageToast, Filter, FilterOperator) {
   "use strict";
 
   return Controller.extend("finca.controller.Dashboard", {
@@ -11,12 +12,20 @@ sap.ui.define([
       var oComp = this.getOwnerComponent();
       oComp.getRouter().getRoute("dashboard").attachPatternMatched(this._onRouteMatched, this);
       oComp.getEventBus().subscribe("finca", "authChanged", this._loadStats, this);
+      oComp.getEventBus().subscribe("finca", "refresh", this._loadStats, this);
     },
 
     onExit: function () {
       try {
-        this.getOwnerComponent().getEventBus().unsubscribe("finca", "authChanged", this._loadStats, this);
+        var oBus = this.getOwnerComponent().getEventBus();
+        oBus.unsubscribe("finca", "authChanged", this._loadStats, this);
+        oBus.unsubscribe("finca", "refresh", this._loadStats, this);
       } catch (e) { /* ignore */ }
+    },
+
+    onRefresh: function () {
+      this.getOwnerComponent().refreshAll();
+      MessageToast.show("Refreshed");
     },
 
     _onRouteMatched: function () {

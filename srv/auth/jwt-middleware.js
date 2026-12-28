@@ -10,6 +10,8 @@
 const cds = require('@sap/cds');
 
 const LOG = cds.log('jwt-auth');
+// Read, Transact and Sign are the roles ODATANO asks for behind the FINCA actions.
+const WALLET_ROLES = ['wallet-user', 'Read', 'Transact', 'Sign'];
 let _jwtVerify = null;
 let _secret = null;
 
@@ -30,8 +32,8 @@ function getSecret() {
 module.exports = async (req, res, next) => {
   const header = req.headers.authorization || req.headers.Authorization;
   if (!header || !header.startsWith('Bearer ')) {
-    // Anonymous — CAP's @requires will gate as needed
-    req.user = new cds.User({ id: 'anonymous' });
+    // Not `new cds.User({ id: 'anonymous' })`: CAP takes that for a signed-in user.
+    req.user = new cds.User.Anonymous();
     return next();
   }
 
@@ -43,11 +45,13 @@ module.exports = async (req, res, next) => {
     if (typeof address !== 'string') throw new Error('Token missing subject');
     req.user = new cds.User({
       id: address,
-      roles: { 'authenticated-user': 1, 'wallet-user': 1 }
+      roles: WALLET_ROLES
     });
   } catch (err) {
     LOG.debug('JWT verification failed:', err.message);
-    req.user = new cds.User({ id: 'anonymous' });
+    req.user = new cds.User.Anonymous();
   }
   next();
 };
+
+module.exports.WALLET_ROLES = WALLET_ROLES;

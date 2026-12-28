@@ -12,7 +12,6 @@ process.env.SKIP_AUTO_INIT = 'true';
 process.env.CDS_TYPESCRIPT = 'true'; // CAP must load srv/finance-service.ts — no compiled .js twins exist
 process.env.NETWORK = 'preview';
 process.env.BACKENDS = 'koios';
-process.env.TX_BUILDERS = 'buildooor';
 
 // CAP resolves srv/*.ts impls via native require at cds.test() boot; register
 // the on-the-fly compile hook. transpileOnly ≙ old ts-jest isolatedModules +

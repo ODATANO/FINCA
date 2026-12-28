@@ -4,6 +4,7 @@
 
   <Page id="orgPage" title="Organisations">
     <headerContent>
+      <Button icon="sap-icon://refresh" tooltip="Reload data" press=".onRefresh"/>
       <Button text="Add Organisation" icon="sap-icon://add" press=".onAddOrg" type="Emphasized"/>
     </headerContent>
 

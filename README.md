@@ -1,11 +1,17 @@
-![FINCA](datano-finca.png)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@odatano/brand@1/logos/finca-logo-on-dark.svg">
+    <img src="https://cdn.jsdelivr.net/npm/@odatano/brand@1/logos/finca-logo.svg" alt="FINCA" height="84">
+  </picture>
+</p>
+
 # FINCA - Financial Data Anchoring on Cardano
 
 > **F**inancial **IN**formation **C**hain **A**nchoring: A [Reeve](https://docs.reeve.technology/)-compatible SAP CAP service for cryptographically verifiable anchoring of accounting and financial-report data on the Cardano blockchain. Powered by [@odatano/core](https://www.npmjs.com/package/@odatano/core).
 
 [![Tests](https://github.com/ODATANO/FINCA/actions/workflows/test.yaml/badge.svg)](https://github.com/ODATANO/FINCA/actions/workflows/test.yaml)
 [![codecov](https://codecov.io/gh/ODATANO/FINCA/branch/main/graph/badge.svg)](https://codecov.io/gh/ODATANO/FINCA)
-[![@odatano/core](https://img.shields.io/badge/@odatano/core-1.7.7-blue)](https://www.npmjs.com/package/@odatano/core)
+[![@odatano/core](https://img.shields.io/github/package-json/dependency-version/ODATANO/FINCA/@odatano/core)](https://www.npmjs.com/package/@odatano/core)
 [![License](https://img.shields.io/badge/license-Apache%202.0-yellow)](LICENSE)
 
 FINCA manages organisations, journal-style transactions, and financial reports (Balance Sheet, Income Statement); serialises them into the **CIP-10 label-1447 metadata format** (Reeve spec); builds unsigned Cardano transactions via **ODATANO**; has them signed by a CIP-30 browser wallet; and polls confirmation status.
@@ -15,9 +21,8 @@ FINCA manages organisations, journal-style transactions, and financial reports (
 ```bash
 npm install
 npm run deploy             # SQLite + schema + plugin tables + CSV seeds
-cp .env.example .env       # set BLOCKFROST_API_KEY
-npm start                  # cds-serve on :4004
-npm test                   # vitest (87 tests)
+npm start                  # cds-tsx serve on :4004
+npm test                   # vitest
 ```
 
 Then open <http://localhost:4004/finance/webapp/index.html>.
@@ -34,7 +39,7 @@ Then open <http://localhost:4004/finance/webapp/index.html>.
 ┌────────────────────────┴─────────────────────────┐
 │              SAP CAP Service Layer               │
 │  /odata/v4/finance         ← FinanceService      │
-│  /odata/v4/cardano-*       ← @odatano/core       │
+│  /odata/v4/cardano*        ← @odatano/core       │
 │                                                  │
 │  ┌────────────────────────────────────────────┐  │
 │  │  metadata-builder.ts (Reeve-1447 format)   │  │

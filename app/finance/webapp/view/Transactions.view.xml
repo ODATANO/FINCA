@@ -4,6 +4,7 @@
 
   <Page id="txPage" title="Transactions">
     <headerContent>
+      <Button icon="sap-icon://refresh" tooltip="Reload data" press=".onRefresh"/>
       <Button text="Add Transaction" icon="sap-icon://add" press=".onAddTx"/>
       <Button text="Validate Batch" icon="sap-icon://validateicon" press=".onValidateBatch" type="Emphasized"/>
       <Button text="Publish Batch" icon="sap-icon://upload-to-cloud" press=".onPublishBatch" type="Attention"/>
@@ -41,7 +42,7 @@
                   <Text text="{type}"/>
                   <Text text="{description}" maxLines="1"/>
                   <Text text="{batchId}"/>
-                  <ObjectNumber number="{= ${items} ? ${items}.length : 0}" unit="lines"/>
+                  <ObjectNumber number="{= %{items} ? %{items}.length : 0}" unit="lines"/>
                   <ObjectStatus text="{status}"
                     state="{= ${status} === 'CONFIRMED' ? 'Success' : ${status} === 'PUBLISHED' ? 'Warning' : ${status} === 'VALIDATED' ? 'Information' : 'None'}"/>
                 </ColumnListItem>

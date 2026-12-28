@@ -4,6 +4,7 @@
 
   <Page id="periodsPage" title="Accounting Periods">
     <headerContent>
+      <Button icon="sap-icon://refresh" tooltip="Reload data" press=".onRefresh"/>
       <Button text="Add Period" icon="sap-icon://add" press=".onAddPeriod" type="Emphasized"/>
     </headerContent>
 

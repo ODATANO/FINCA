@@ -11,13 +11,14 @@
 | `FinancialReports` | BALANCE_SHEET / INCOME_STATEMENT with `subType`, `interval`, `mode`, `version` |
 | `ReportEntries` | Hierarchical report rows (category → subCategory → lineItem) |
 | `OnChainAnchors` | Bridge to chain: `buildId`, `unsignedCbor`, `signedCbor`, `txHash`, `slot`, status |
+| `AnchoredTransactions` | The transactions of a batch an anchor contains (not in the OData service) |
 
 Schema: [`db/schema.cds`](../db/schema.cds).
 
 ## Status FSM
 
 - **Transactions / Reports:** `DRAFT` → `VALIDATED` → `PUBLISHED` → `CONFIRMED`
-- **OnChainAnchors:** `PENDING` → `SUBMITTED` → `CONFIRMED` (or `FAILED`)
+- **OnChainAnchors:** `PENDING` → `SUBMITTED` → `CONFIRMED`, or `FAILED` once the transaction can no longer land (`RetryFailed` builds it again)
 
 ## Reeve label-1447 format
 

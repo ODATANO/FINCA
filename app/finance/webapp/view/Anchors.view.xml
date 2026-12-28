@@ -4,7 +4,8 @@
 
   <Page id="anchorsPage" title="On-Chain Anchors">
     <headerContent>
-      <Button text="Check Pending" icon="sap-icon://refresh" press=".onCheckPending" type="Emphasized"/>
+      <Button icon="sap-icon://refresh" tooltip="Reload data" press=".onRefresh"/>
+      <Button text="Check Pending" icon="sap-icon://synchronize" press=".onCheckPending" type="Emphasized"/>
     </headerContent>
 
     <content>
@@ -37,9 +38,9 @@
                   <Text text="{= ${confirmedAt} || '—'}"/>
                   <HBox>
                     <Button icon="sap-icon://refresh" type="Transparent" press=".onRetry"
-                            visible="{= ${status} === 'FAILED'}" tooltip="Retry"/>
+                            visible="{= %{status} === 'FAILED'}" tooltip="Retry"/>
                     <Button icon="sap-icon://inspect" type="Transparent" press=".onViewTx"
-                            visible="{= !!${txHash}}" tooltip="View on Explorer"/>
+                            visible="{= !!%{txHash}}" tooltip="View on Explorer"/>
                   </HBox>
                 </ColumnListItem>
               </items>

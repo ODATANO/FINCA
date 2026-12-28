@@ -43,6 +43,10 @@
           <Button icon="sap-icon://menu2" press=".onToggleMenu" tooltip="Toggle Menu"/>
           <Title text="FINCA" class="sapUiSmallMarginBegin"/>
           <ToolbarSpacer/>
+          <Button id="refreshBtn"
+                  icon="sap-icon://refresh"
+                  tooltip="Reload all data from the server"
+                  press=".onRefresh"/>
           <Button id="walletBtn"
                   text="{= ${wallet>/connected} ? ${wallet>/name} : 'Connect Wallet'}"
                   icon="{= ${wallet>/connected} ? 'sap-icon://chain-link' : 'sap-icon://disconnected'}"
